@@ -28,7 +28,7 @@ __contact__ = "laurent.pichon@culture.gouv.fr"
 __license__ = "MIT"
 __copyright__ = "Centre de Recherche et de Restauration des Musées de France, Paris, France"
 
-import os, time, pathlib , fnmatch
+import os, time, pathlib , fnmatch, traceback
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QMainWindow, QFileDialog, QWidget
@@ -212,7 +212,7 @@ class MainPage(QMainWindow):
                     Final_HDF = AGLAEfunction.finalhdf5(self.FinalEDF, root_edftype)
                     # Les metadonnees doivent aller dans le meme fichier que les donnees (Final_HDF)
                     path_hdf = os.path.join(head_tail[0], Final_HDF)
-                    AGLAEfunction.write_hdf5_metadata(path_hdf, self.edf_metadata_to_dict(self.parameter_edf), binx=binx, biny=biny)
+                    AGLAEfunction.write_hdf5_metadata(path_hdf, self.edf_metadata_to_dict(self.parameter_edf), bin_x=binx, bin_y=biny)
 
                 #AGLAEFile.write_hdf5_metadata(edfpath, parameter, detname)  # self.parameter_lst
 
@@ -238,13 +238,13 @@ class MainPage(QMainWindow):
 
     def runLst2hdf5(self):
         total_files = len(self.all_lst_fileName)
-        _progess_val_start = 0
-        _progess_val = 0
+        bin_x = max(1, self.binX.value())
+        bin_y = max(1, self.binY.value())
         self.MyprogressBar.setRange(0, 100)
         self.MyprogressBar.setValue(0)
         
         for i,one_lst in enumerate(self.all_lst_fileName, start=1):
-            _dict_adc_metadata_arr,_dict_metadata_global, _size_header = AGLAEfunction.open_header_lst(one_lst)
+            _dict_adc_metadata_arr,_dict_metadata_global = AGLAEfunction.open_header_lst(one_lst)
             print ("\nexctract: ",one_lst)
             taille_file = 0 
             taille_map_x=_dict_metadata_global["map size x (um)"]
@@ -259,18 +259,23 @@ class MainPage(QMainWindow):
 
             
             if taille_map_x !='0' and taille_map_y!='0' and taille_file > min_file_size:
-                datapath = one_lst.split(".")
-                datapath = datapath[0] + ".hdf5"
-                # AGLAEfunction.write_hdf5_metadata(datapath, self.parameter_lst , self.select_detector[0],datapath) # self.parameter_lst
-                AGLAEfunction.write_hdf5_metadata(one_lst,_dict_metadata_global,binx=self.binX.value(),biny=self.binY.value()) # self.parameter_lst
                 self.readinglst = 1
-                
-                _progess_val = 100/total_files
 
-                AGLAEfunction.extract_lst_vector(self.MyprogressBar,one_lst, _dict_metadata_global, _dict_adc_metadata_arr,_progess_val,glob_binX=self.binX.value(), glob_binY=self.binY.value() ,size_header = _size_header)
-                f =i*(100/total_files)
-                self.MyprogressBar.setValue(int(f))
-                i=1
+                def show_progress(percent, num_file=i):
+                    # Avancement global : fichiers déjà convertis + fichier en cours
+                    self.MyprogressBar.setValue(int((num_file - 1 + percent / 100) * 100 / total_files))
+
+                try:
+                    AGLAEfunction.extract_lst_vector(one_lst, _dict_metadata_global, _dict_adc_metadata_arr,
+                                                     bin_x=bin_x, bin_y=bin_y, progress_callback=show_progress)
+                    # Après l'extraction : elle ajoute le temps d'acquisition aux métadonnées globales
+                    AGLAEfunction.write_hdf5_metadata(one_lst, _dict_metadata_global, bin_x=bin_x, bin_y=bin_y)
+                except Exception as e:
+                    # Sans ce message, PyQt ferme l'application ; on continue avec les fichiers suivants
+                    traceback.print_exc()
+                    QtWidgets.QMessageBox.warning(self, "Erreur de conversion", f"{one_lst}\n\n{e}")
+                    continue
+                show_progress(100)
             print("Conversion Finished")
         
     def runThreadEDF(self):
