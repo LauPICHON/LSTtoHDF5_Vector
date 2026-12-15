@@ -202,32 +202,35 @@ class MainPage(QMainWindow):
         
         if self.EDFasFile:
             self.parameter_lst = self.txtparameter_lst.toPlainText()
-            i=0
             binx = max(1, self.binX.value())
             biny = max(1, self.binY.value())
+            head_tail = os.path.split(self.FinalEDF)
+            # Série sélectionnée sans son indice : '26mai0046_BE0_0000.edf' -> '26mai0046_BE0' -> analyse '26mai0046'
+            selected_series = os.path.splitext(head_tail[1])[0].rpartition("_")[0]
+            analyse = selected_series.rpartition("_")[0]
+            Final_HDF = AGLAEfunction.finalhdf5(self.FinalEDF, selected_series)
+            path_hdf = os.path.join(head_tail[0], Final_HDF)
+            files_by_name = {file.lower(): file for file in os.listdir(head_tail[0])}
+            converted = {}  # détecteur -> série EDF déjà écrite
+
             for root_edftype in self.list_file_type_edf:
-                head_tail = os.path.split(self.FinalEDF)
-               # AGLAEFile.finalhdf5(self.FinalEDF, root_edftype)
-                if i == 0:
-                    Final_HDF = AGLAEfunction.finalhdf5(self.FinalEDF, root_edftype)
+                if root_edftype.rpartition("_")[0] != analyse:
+                    continue  # série d'une autre analyse
+                # Nom exact : 'HE1*_0000.edf' trouverait aussi HE10, HE11...
+                edffile = files_by_name.get((root_edftype + "_0000.edf").lower())
+                if edffile is None:
+                    continue
+                detector = AGLAEfunction.edf_detector_name(root_edftype)
+                if detector in converted:
+                    QtWidgets.QMessageBox.warning(self, "Conversion EDF",
+                        f"{root_edftype} ignoré : {detector} contient déjà {converted[detector]}")
+                    continue
+                if not converted:
                     # Les metadonnees doivent aller dans le meme fichier que les donnees (Final_HDF)
-                    path_hdf = os.path.join(head_tail[0], Final_HDF)
                     AGLAEfunction.write_hdf5_metadata(path_hdf, self.edf_metadata_to_dict(self.parameter_edf), bin_x=binx, bin_y=biny)
-
-                #AGLAEFile.write_hdf5_metadata(edfpath, parameter, detname)  # self.parameter_lst
-
-                    # if fnmatch.fnmatch(file, root_file + det_aglae[j]+'_0001.edf'):
-
-                for file in os.listdir(head_tail[0]):
-                    if fnmatch.fnmatch(file, root_edftype + '*_0000' + '.edf'):
-                        edffile = file #self.list_file.append(file)
-                        AGLAEfunction.edf_To_hdf5(os.path.join(self.pathfolder, edffile), root_edftype, self.parameter_lst,
-                                              Final_HDF,i,binx=binx,biny=biny)
-                        i += 1
-                        break
-                #for edffile in self.list_file:
-
-                #'EDFStack.loadIndexedStack(self.FinalEDF)
+                AGLAEfunction.edf_To_hdf5(os.path.join(self.pathfolder, edffile), detector, self.parameter_lst,
+                                          Final_HDF, binx=binx, biny=biny)
+                converted[detector] = root_edftype
         else:
             self.runLst2hdf5()
 

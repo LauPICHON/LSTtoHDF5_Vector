@@ -162,8 +162,18 @@ class AGLAEfunction(object):
             calib = mca0.create_dataset("calibration", data=calibration)
             ltime = mca0.create_dataset("live_time", data=live_time)
 
+    # Ancien nommage des détecteurs (EDF) -> nommage actuel (LST)
+    OLD_DETECTOR_NAMES = {"BE0": "X0", "LE0": "X0", "HE1": "X1", "HE2": "X2", "HE3": "X3", "HE4": "X4",
+                          "HE10": "X10", "HE11": "X11", "HE12": "X12", "HE13": "X13"}
+
     @staticmethod
-    def write_hdf5(mydata, Pathlst, detector,FinalHDF,num_det):
+    def edf_detector_name(root_edf):
+        """Nom du détecteur d'une série EDF : '26mai0046_BE0' -> 'X0'. Un nom hors table est gardé (RBS, GAMMA...)."""
+        detector = root_edf.split("_")[-1].upper()
+        return AGLAEfunction.OLD_DETECTOR_NAMES.get(detector, detector)
+
+    @staticmethod
+    def write_hdf5(mydata, Pathlst, detector,FinalHDF):
 
         # f = h5py.File('./Data/ReadLst_GZIP.hdf5', 'w')
         destfile = os.path.splitext(Pathlst)  # (chemin sans extension, extension)
@@ -188,7 +198,7 @@ class AGLAEfunction(object):
         dtype = mydata.dtype
 
        ###dset = f.create_dataset(detector, data=mydata, dtype='u4', compression="gzip", compression_opts=4)
-        entryName = 'data' + str(num_det) + "_" + detector  # "data"
+        entryName = detector  # même structure que les LST : /<detecteur>/maps
 
         nxData = hdf.require_group(entryName)
         #grp = f.create_group("stack/" + detector)
@@ -294,7 +304,7 @@ class AGLAEfunction(object):
                 dset.attrs[exp_attr] = dict_metadata_one_adc[exp_attr]
 
     @staticmethod
-    def edf_To_hdf5(edfpath, detname, parameter, FinalHDF,num_det,binx=1,biny=1):
+    def edf_To_hdf5(edfpath, detname, parameter, FinalHDF,binx=1,biny=1):
         """Convert an indexed EDF stack to HDF5, with optional spatial binning (sum of the spectra)."""
         edfout = EdfFile.EdfFile(edfpath)
         stack = EDFStack.EDFStack()
@@ -322,7 +332,7 @@ class AGLAEfunction(object):
             # Meme nom de fichier que write_hdf5_metadata
             FinalHDF = os.path.splitext(FinalHDF)[0] + "_X" + str(binx) + "_Y" + str(biny) + ".hdf5"
 
-        AGLAEfunction.write_hdf5(data, edfpath, detname, FinalHDF,num_det)
+        AGLAEfunction.write_hdf5(data, edfpath, detname, FinalHDF)
 
 
     @staticmethod
