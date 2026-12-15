@@ -187,17 +187,32 @@ class MainPage(QMainWindow):
         elif val == 0:
             self.MyprogressBar.setValue(val)
 
+    @staticmethod
+    def edf_metadata_to_dict(parameter):
+        """Convertit la liste de open_header_edf en dictionnaire pour write_hdf5_metadata."""
+        index_by_name = {"date": 0, "obj euphrosyne": 1, "prj euphrosyne": 2}
+        if len(parameter) == 21:  # En-tete AGLAE complet, memes indices que dans select_file
+            index_by_name.update({"map size x/y (um)": 9, "pixel size x/y (um)": 10, "pen size (um)": 11,
+                                  "particle": 14, "beam energy": 15,
+                                  "LE0 filter": 16, "HE1 filter": 17, "HE2 filter": 18,
+                                  "HE3 filter": 19, "HE4 filter": 20})
+        return {name: parameter[i] for name, i in index_by_name.items()}
+
     def RunConvert(self):
         
         if self.EDFasFile:
             self.parameter_lst = self.txtparameter_lst.toPlainText()
             i=0
+            binx = max(1, self.binX.value())
+            biny = max(1, self.binY.value())
             for root_edftype in self.list_file_type_edf:
                 head_tail = os.path.split(self.FinalEDF)
                # AGLAEFile.finalhdf5(self.FinalEDF, root_edftype)
                 if i == 0:
                     Final_HDF = AGLAEfunction.finalhdf5(self.FinalEDF, root_edftype)
-                    AGLAEfunction.write_hdf5_metadata(self.FinalEDF, self.parameter_edf, root_edftype,Final_HDF)  # self.parameter_lst
+                    # Les metadonnees doivent aller dans le meme fichier que les donnees (Final_HDF)
+                    path_hdf = os.path.join(head_tail[0], Final_HDF)
+                    AGLAEfunction.write_hdf5_metadata(path_hdf, self.edf_metadata_to_dict(self.parameter_edf), binx=binx, biny=biny)
 
                 #AGLAEFile.write_hdf5_metadata(edfpath, parameter, detname)  # self.parameter_lst
 
@@ -207,7 +222,7 @@ class MainPage(QMainWindow):
                     if fnmatch.fnmatch(file, root_edftype + '*_0000' + '.edf'):
                         edffile = file #self.list_file.append(file)
                         AGLAEfunction.edf_To_hdf5(os.path.join(self.pathfolder, edffile), root_edftype, self.parameter_lst,
-                                              Final_HDF,i)
+                                              Final_HDF,i,binx=binx,biny=biny)
                         i += 1
                         break
                 #for edffile in self.list_file:
@@ -229,7 +244,7 @@ class MainPage(QMainWindow):
         self.MyprogressBar.setValue(0)
         
         for i,one_lst in enumerate(self.all_lst_fileName, start=1):
-            _dict_adc_metadata_arr,_dict_metadata_global = AGLAEfunction.open_header_lst(one_lst)
+            _dict_adc_metadata_arr,_dict_metadata_global, _size_header = AGLAEfunction.open_header_lst(one_lst)
             print ("\nexctract: ",one_lst)
             taille_file = 0 
             taille_map_x=_dict_metadata_global["map size x (um)"]
@@ -252,7 +267,7 @@ class MainPage(QMainWindow):
                 
                 _progess_val = 100/total_files
 
-                AGLAEfunction.extract_lst_vector(self.MyprogressBar,one_lst, _dict_metadata_global, _dict_adc_metadata_arr,_progess_val,glob_binX=self.binX.value(), glob_binY=self.binY.value()  )
+                AGLAEfunction.extract_lst_vector(self.MyprogressBar,one_lst, _dict_metadata_global, _dict_adc_metadata_arr,_progess_val,glob_binX=self.binX.value(), glob_binY=self.binY.value() ,size_header = _size_header)
                 f =i*(100/total_files)
                 self.MyprogressBar.setValue(int(f))
                 i=1

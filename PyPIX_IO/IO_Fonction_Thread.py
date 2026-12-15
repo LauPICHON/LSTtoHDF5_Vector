@@ -157,12 +157,12 @@ class AGLAEfunction(object):
     def write_hdf5(mydata, Pathlst, detector,FinalHDF,num_det):
 
         # f = h5py.File('./Data/ReadLst_GZIP.hdf5', 'w')
-        destfile = Pathlst.split(".")
+        destfile = os.path.splitext(Pathlst)  # (chemin sans extension, extension)
         newdestfile = destfile[0] + ".hdf5"
 
-        if destfile[1] == 'lst':
+        if destfile[1] == '.lst':
             newdestfile = destfile[0] + ".hdf5"
-        elif destfile[1] == 'edf':
+        elif destfile[1] == '.edf':
 
             # name = os.path.basename(destfile[0])
             # Myname = name.split('_IBA')
@@ -261,7 +261,7 @@ class AGLAEfunction(object):
         # Vérification que les dimensions 0 et 1 sont divisibles par 2
         #assert N0 % 2 == 0 and N1 % 2 == 0
         # Reshape pour grouper par 2 sur les deux premiers axes
-        Data_reshaped = data.reshape(N0//bin_x, bin_x, N1//bin_y, bin_y, N2)
+        Data_reshaped = data.reshape(N0//bin_y, bin_y, N1//bin_x, bin_x, N2)
         # Agrégation par moyenne sur les axes regroupés
         Data_grouped = Data_reshaped.sum(axis=(1,3))
 
@@ -270,7 +270,7 @@ class AGLAEfunction(object):
     @staticmethod
     def feed_hdf5_map(mydata, Pathlst, detector, num_scan_y, bin_factor_x = 1,bin_factor_y = 1,dict_metadata_one_adc = {}):
         """Write data to HDF5 file from a .lst file."""
-        destfile = Pathlst.split(".")
+        destfile = os.path.splitext(Pathlst)  # (chemin sans extension, extension)
         
 
         #z = int(mydata.shape[0]/2)
@@ -286,10 +286,13 @@ class AGLAEfunction(object):
             group_name = detector  # "data"
 
             if num_scan_y != 0:
-                    nxData = h5file[f'{group_name}/maps']
-                    #nxData = h5file[f'{group_name}']
-                    nxData.resize((nxData.shape[0] + mydata.shape[0],nxData.shape[1] ,nxData.shape[2]))
-                    nxData[-mydata.shape[0]:,0:, :] = mydata
+                    try: 
+                        nxData = h5file[f'{group_name}/maps']
+                        #nxData = h5file[f'{group_name}']
+                        nxData.resize((nxData.shape[0] + mydata.shape[0],nxData.shape[1] ,nxData.shape[2]))
+                        nxData[-mydata.shape[0]:,0:, :] = mydata
+                    except:
+                        pass
  
             else:
                     try:
@@ -301,7 +304,9 @@ class AGLAEfunction(object):
                     for exp_attr in dict_metadata_one_adc:
                         dset.attrs[exp_attr] = dict_metadata_one_adc[exp_attr]
 
-    def edf_To_hdf5(edfpath, detname, parameter, FinalHDF,num_det):
+    @staticmethod
+    def edf_To_hdf5(edfpath, detname, parameter, FinalHDF,num_det,binx=1,biny=1):
+        """Convert an indexed EDF stack to HDF5, with optional spatial binning (sum of the spectra)."""
         edfout = EdfFile.EdfFile(edfpath)
         stack = EDFStack.EDFStack()
         stack.loadIndexedStack(edfpath)
@@ -317,7 +322,18 @@ class AGLAEfunction(object):
         # for det in det_aglae :
         #   if detname == det:
 
-        AGLAEfunction.write_hdf5(stack.data, edfpath, detname, FinalHDF,num_det)
+        data = stack.data  # (Y = fichiers EDF, X, canaux)
+        if binx > 1 or biny > 1:
+            # Ignore les dernieres lignes/colonnes si la taille n'est pas un multiple du binning
+            size_y = data.shape[0] - data.shape[0] % biny
+            size_x = data.shape[1] - data.shape[1] % binx
+            if size_y == 0 or size_x == 0:
+                raise ValueError(f"Binning X={binx}, Y={biny} plus grand que la carte EDF {data.shape[1]} x {data.shape[0]}")
+            data = AGLAEfunction.binning(data[:size_y, :size_x, :], bin_x=binx, bin_y=biny)
+            # Meme nom de fichier que write_hdf5_metadata
+            FinalHDF = os.path.splitext(FinalHDF)[0] + "_X" + str(binx) + "_Y" + str(biny) + ".hdf5"
+
+        AGLAEfunction.write_hdf5(data, edfpath, detname, FinalHDF,num_det)
 
 
     @staticmethod
@@ -325,7 +341,7 @@ class AGLAEfunction(object):
         """Write metadata to an HDF5 file."""
         # f = h5py.File('./Data/ReadLst_GZIP.hdf5', 'w')
         head_tail = os.path.split(Path_lst)# Split le Path et le fichier
-        destfile = head_tail[1].split(".")
+        destfile = os.path.splitext(head_tail[1])  # (nom sans extension, extension)
         if binx > 1 or biny > 1:
            newdestfile = destfile[0] + "_X" + str(binx) + "_Y" + str(biny) + ".hdf5"
         else:
@@ -427,7 +443,7 @@ class AGLAEfunction(object):
 
     def finalhdf5(Pathfile,detname):
         head_tail = os.path.split(Pathfile)  # Split le Path et le fichier
-        destfile = head_tail[1].split(".")
+        destfile = os.path.splitext(head_tail[1])  # (nom sans extension, extension)
         newdestfile = destfile[0] + ".hdf5"
         index_iba = destfile[0].find("_IBA_")
         index_l1 = destfile[0].find("_L1_")
@@ -443,9 +459,9 @@ class AGLAEfunction(object):
         #   if index_l1 > 0:
         #  elif index_xrf > 0:
         Myname = []
-        if destfile[1] == 'lst':
+        if destfile[1] == '.lst':
             newdestfile = destfile[0] + ".hdf5"
-        elif destfile[1] == 'edf':
+        elif destfile[1] == '.edf':
             # n = len(destfile[0])
             name = os.path.basename(destfile[0])
             if index_iba > 0:
@@ -828,8 +844,10 @@ class AGLAEfunction(object):
                 #toto.append(dict_metadata.copy())
                 
                 fin_header = '[LISTDATA]' in str.upper(tmpheader) or t > 5000
+                pos_end_header = file_lst.tell()
                 # header1.append(tmpheader)
         # Info IBIL en constant
+        
         dict_metadata= {}
         dict_metadata["spectro name"] = "IBIL"
         dict_metadata["calibration"] = "MCA a= 0.801, MCA b= 189.0, MCA c= 0"
@@ -841,7 +859,7 @@ class AGLAEfunction(object):
         dict_metadata["spectro. type"] = "QE65000 Ocean Optics"
         dict_adc_metadata_arr[12] = dict_metadata.copy() # GAMMA
 
-        return dict_adc_metadata_arr,dict_metadata_global
+        return dict_adc_metadata_arr,dict_metadata_global,pos_end_header
     
 
     def open_header_lst_simple(pathlst):
@@ -1001,17 +1019,21 @@ class AGLAEfunction(object):
         else:
             r1 = len(coord_y) -1
 
-        for pos in range(r1):
-            last_pos_y = np.append(last_pos_y, coord_y[-pos+1])
+        if r1  > 1:
+            for pos in range(r1):
+                last_pos_y = np.append(last_pos_y, coord_y[-pos+1])
 
-        max_val_y_lue = np.max(last_pos_y)
-        min_val_y_lue = np.min(last_pos_y)
-        nb_max_value = np.count_nonzero(last_pos_y == max_val_y_lue)
-        if nb_max_value > 2:
-            max_val_y_lue = max_val_y_lue
+        
+            max_val_y_lue = np.max(last_pos_y)
+            min_val_y_lue = np.min(last_pos_y)
+            nb_max_value = np.count_nonzero(last_pos_y == max_val_y_lue)
+            if nb_max_value > 2:
+                max_val_y_lue = max_val_y_lue
+            else:
+                max_val_y_lue = min_val_y_lue
+
         else:
-            max_val_y_lue = min_val_y_lue
-
+            max_val_y_lue,min_val_y_lue = 0 ,0
 
         return max_val_y_lue,min_val_y_lue
 
@@ -1220,17 +1242,22 @@ class AGLAEfunction(object):
                         coord_y = data_array[indice_val_to_read[ADC_Y, :]]
                        
                         coord_x, coord_y,error_y = AGLAEfunction.clean_coord(sizeX, sizeY,coord_x,coord_y,b_previous_find_x,previous_find_x) # del 
-                        max_val_y_lue,min_val_y_lue = AGLAEfunction.read_min_max_y(coord_y)
+                        if len(coord_y)==0:
+                            change_line = True
+                        else:
+                            max_val_y_lue,min_val_y_lue = AGLAEfunction.read_min_max_y(coord_y)
                         
-                        if change_line == False: 
-                            change_line = look_if_next_line(max_val_y_lue,y_max_current_scan)
-                        first_x_value, last_x_value = AGLAEfunction.read_range_x(coord_x, croissant)
+                            if change_line == False: 
+                                change_line = look_if_next_line(max_val_y_lue,y_max_current_scan)
+                            first_x_value, last_x_value = AGLAEfunction.read_range_x(coord_x, croissant)
                         
                         if change_line == False: 
                             if croissant == True:
                                 _1st_x_found = first_x_value
-                                if (last_x_value - 1) >= 0 and last_x_value - 1 >= final_x_found and end_lst_file_found == False:
+                                if (last_x_value - 1) > 0 and last_x_value - 1 > final_x_found and end_lst_file_found == False:
                                     final_x_found = last_x_value -1 # Ignore la dernière valeur de X qui est souvent erronée
+                                elif(last_x_value - 1) == 0 and last_x_value - 1 == final_x_found and end_lst_file_found == False:
+                                    final_x_found = last_x_value
                                 else:
                                     final_x_found = last_x_value # sauf en cas de end LST file ou on prend la valeur de X max trouvée
                             
@@ -1314,7 +1341,7 @@ class AGLAEfunction(object):
     #def extract_lst_vector(path_lst, detector, para, ADC_X = 8, ADC_Y = 9):
 
     @staticmethod
-    def extract_lst_vector(MyProgressBar,path_lst:str, dict_para_global,_dict_adc_metadata_arr,progress_val=0,glob_binX=1,glob_binY=1):
+    def extract_lst_vector(MyProgressBar,path_lst:str, dict_para_global,_dict_adc_metadata_arr,progress_val=0,glob_binX=1,glob_binY=1,size_header=0):
         pathlst1 = path_lst
         progress = MyProgressBar.value()
         _dict_channel_adc,_dict_config_mpawin_adc,_dict_combined_adc = AGLAEfunction.read_cfg_adc(AGLAEfunction.resource_path("config_lst2hdf5.ini"))
@@ -1382,15 +1409,28 @@ class AGLAEfunction(object):
                 # header1.append(tmpheader)
            
             pensize = int(dict_para_global["pen size (um)"])
-            nb_pass_y = int(sizeY / (pensize / int(dict_para_global["pixel size y (um)"])))
+            nb_pass_y = int(sizeY / (pensize / int(dict_para_global["pixel size y (um)"]))) 
             nb_column_total = sizeX*nb_pass_y
             nb_col = 2
-        
-            size_lst = int(size_lst)  
-            nb_col = np.int16(sizeX/chunck_size_to_read)
-            size_one_scan = size_lst / (nb_pass_y)
-            size_chunk = (size_one_scan / (sizeX)) * nb_col #/(sizeX/40))  # taille 4 column
-            size_block = int(size_chunk)
+            small_col = 2
+            size_lst = int(size_lst)
+
+            # si chunck size read from parameter is Odd or even VS sizeX odd or even
+           
+            if sizeX %2 == 1 and chunck_size_to_read %2 ==0:
+                chunck_size_to_read -= 1
+            elif sizeX %2 == 0 and chunck_size_to_read %2 ==1: 
+                chunck_size_to_read -= 1
+                        
+            # petite carto
+            if chunck_size_to_read > sizeX:
+                # sizeX impaire
+                size_block = size_lst / nb_pass_y
+            else:
+                nb_col = np.int16(sizeX/chunck_size_to_read)
+                size_one_scan = size_lst / (nb_pass_y)
+                size_chunk = (size_one_scan / sizeX) * nb_col #/(sizeX/40))  # taille 4 column
+                size_block = int(size_chunk)
             
            
             # nb_col = 2
@@ -1426,6 +1466,7 @@ class AGLAEfunction(object):
             # last_x_maps = 0
             columns = True
             nb_adc_not_found = 0
+            fin_lst = False 
             
             # if nb_pass_y % 2 == 0:
             #     last_x_maps = 0
@@ -1480,7 +1521,7 @@ class AGLAEfunction(object):
                     adjusted_indices = np.empty(0, dtype=np.uint16)
                     adjusted_indices_previous = np.empty(0, dtype=np.uint16)
                     x_zero_error = np.empty(0, dtype=np.uint16)
-                    nb_byte_to_read = size_block
+                    nb_byte_to_read = size_block 
                               
                     min_last_pos_x_y_in_array = 0 #nb_byte_to_read
 
@@ -1524,6 +1565,7 @@ class AGLAEfunction(object):
                                                                                                                     adjusted_indices,data_array,ADC_X,ADC_Y,
                                                                                                                     sizeX,sizeY,croissant,y_max_current_scan,
                                                                                                                     b_previous_find_x,previous_find_x,end_lst_file_found)
+                    if nb_adc_not_found == 0: exit
                     nb_adc_not_found = 0
                     first_adc_in_block = True
                     val_x_fin_map = get_x_end_line_scan(croissant,sizeX)
@@ -1567,7 +1609,8 @@ class AGLAEfunction(object):
                         t0 = perf_counter()
                         # Return 
                         non_zero_indices = AGLAEfunction.return_index_adc_in_data_array(adjusted_indices,adc_values,num_line_adc,conditionXY)
-                       
+                        if len(non_zero_indices) < 1000 : 
+                            continue
                        # Si aucuns events pour cet ADC dans ce block de data array , on passe au suivant
                         if non_zero_indices[0] == -1:
                             nb_adc_not_found +=1
@@ -1660,9 +1703,12 @@ class AGLAEfunction(object):
                                 min_last_pos_x_y_in_array = max_data_array
 
                  
-                        non_zero_indices = np.nonzero(indice_val_to_read[num_line_adc, :indice_last])
-                        if len(non_zero_indices[0]) < 2:  # pas de valeur pour cet adc dans ce Block de Data Array
+                        non_zero_indices = np.nonzero(indice_val_to_read[num_line_adc, :indice_last]) 
+                        
+                        if len(non_zero_indices[0]) < 20:  # pas de valeur pour cet adc dans ce Block de Data Array
                             continue
+                        elif non_zero_indices[0][-1] >= len(coord_x):
+                            continue #non_zero_indices[0] = non_zero_indices[0][0:-2]
 
                         adc1 = data_array[indice_val_to_read[num_line_adc, non_zero_indices]]
                         adc1 = np.array(adc1 & nbcanaux - 1)
@@ -1777,7 +1823,7 @@ class AGLAEfunction(object):
                         mysum1 = np.sum(data, axis=0)
                         mysum1 = np.sum(mysum1, axis=0)  # Somme des lignes
                         mysum1 = np.sum(mysum1, axis=0)  # Somme des lignes
-                        if mysum1 > 0:
+                        if mysum1 > 10:
                             AGLAEfunction.feed_hdf5_map(data, path_lst, detector, num_pass_y,bin_factor_x=glob_binX,bin_factor_y=glob_binY,dict_metadata_one_adc=_dict_adc_metadata_arr[num_line_adc])
                         
                     AGLAEfunction.create_combined_pixe(cube_one_pass_pixe,path_lst,num_pass_y,binX=glob_binX,binY=glob_binY,_dict_adc_metadata_arr=_dict_adc_metadata_arr)
